@@ -1,0 +1,2462 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>RailVerse 3D — Online Multiplayer Train Game</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://unpkg.com/peerjs@1.5.5/dist/peerjs.min.js"></script>
+  <style>
+    :root {
+      --bg-panel: rgba(13, 19, 33, 0.84);
+      --bg-card: rgba(24, 34, 56, 0.88);
+      --accent: #f59e0b;
+      --accent-2: #06b6d4;
+      --danger: #ef4444;
+      --success: #10b981;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --border: rgba(255, 255, 255, 0.14);
+    }
+
+    * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%;
+      overflow: hidden; background: #070b14;
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      color: var(--text);
+    }
+
+    #canvas-container {
+      position: fixed; inset: 0; width: 100%; height: 100%; z-index: 1;
+    }
+
+    /* Scrollbar styling */
+    ::-webkit-scrollbar { width: 6px; }
+    ::-webkit-scrollbar-track { background: rgba(0,0,0,0.2); }
+    ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.25); border-radius: 3px; }
+
+    /* ================= LOBBY UI ================= */
+    #lobby-ui {
+      position: fixed; inset: 0; z-index: 10; pointer-events: none;
+      display: flex; flex-direction: column; justify-content: space-between;
+      padding: 16px;
+    }
+
+    .lobby-header {
+      pointer-events: auto;
+      display: flex; align-items: center; justify-content: space-between;
+      background: var(--bg-panel); backdrop-filter: blur(12px);
+      border: 1px solid var(--border); border-radius: 14px;
+      padding: 10px 18px; box-shadow: 0 8px 32px rgba(0,0,0,0.4);
+    }
+
+    .brand {
+      display: flex; align-items: center; gap: 12px;
+    }
+    .brand-badge {
+      background: linear-gradient(135deg, #f59e0b, #ea580c);
+      width: 38px; height: 38px; border-radius: 10px;
+      display: grid; place-items: center; font-size: 20px; font-weight: bold;
+      box-shadow: 0 0 16px rgba(245, 158, 11, 0.4);
+    }
+    .brand h1 { margin: 0; font-size: 1.25rem; letter-spacing: 0.5px; }
+    .brand span { font-size: 0.78rem; color: var(--accent-2); font-weight: 600; text-transform: uppercase; letter-spacing: 1px; }
+
+    .conn-pill {
+      display: flex; align-items: center; gap: 8px;
+      background: rgba(0,0,0,0.35); border: 1px solid var(--border);
+      padding: 6px 14px; border-radius: 999px; font-size: 0.85rem;
+    }
+    .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); }
+    .dot.online { background: var(--success); box-shadow: 0 0 8px var(--success); }
+    .dot.connecting { background: var(--accent); animation: pulse 1s infinite; }
+
+    .lobby-main {
+      display: flex; justify-content: space-between; align-items: stretch;
+      gap: 16px; flex: 1; margin: 14px 0; min-height: 0;
+    }
+
+    .side-panel {
+      pointer-events: auto;
+      width: 330px; max-width: 36vw;
+      background: var(--bg-panel); backdrop-filter: blur(12px);
+      border: 1px solid var(--border); border-radius: 14px;
+      padding: 14px; display: flex; flex-direction: column; gap: 12px;
+      overflow-y: auto; box-shadow: 0 12px 36px rgba(0,0,0,0.45);
+    }
+
+    .panel-title {
+      font-size: 0.8rem; text-transform: uppercase; letter-spacing: 1.2px;
+      color: var(--accent); font-weight: 700; margin: 0 0 4px 0;
+      display: flex; align-items: center; justify-content: space-between;
+    }
+
+    .input-row { display: flex; gap: 8px; }
+    input[type="text"] {
+      flex: 1; background: rgba(0,0,0,0.4); border: 1px solid var(--border);
+      color: #fff; padding: 9px 12px; border-radius: 8px; outline: none;
+      font-size: 0.9rem; font-weight: 600;
+    }
+    input[type="text"]:focus { border-color: var(--accent-2); }
+
+    button {
+      cursor: pointer; border: none; border-radius: 8px; font-weight: 700;
+      transition: transform 0.1s, filter 0.15s, background 0.15s;
+      font-family: inherit;
+    }
+    button:active { transform: scale(0.97); }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+
+    .btn-primary {
+      background: linear-gradient(135deg, #06b6d4, #0284c7); color: #fff;
+      padding: 9px 14px; font-size: 0.88rem;
+    }
+    .btn-accent {
+      background: linear-gradient(135deg, #f59e0b, #d97706); color: #111827;
+      padding: 9px 14px; font-size: 0.88rem;
+    }
+    .btn-ghost {
+      background: rgba(255,255,255,0.08); color: #fff; border: 1px solid var(--border);
+      padding: 8px 12px; font-size: 0.84rem;
+    }
+    .btn-danger {
+      background: rgba(239,68,68,0.2); color: #fca5a5; border: 1px solid rgba(239,68,68,0.4);
+      padding: 8px 12px; font-size: 0.84rem;
+    }
+
+    .room-banner {
+      background: rgba(6, 182, 212, 0.12); border: 1px dashed rgba(6, 182, 212, 0.5);
+      border-radius: 10px; padding: 10px; text-align: center;
+    }
+    .room-code-big {
+      font-size: 1.5rem; font-weight: 900; letter-spacing: 4px; color: #38bdf8;
+      margin: 4px 0; cursor: pointer;
+    }
+
+    .player-list { display: flex; flex-direction: column; gap: 6px; }
+    .player-item {
+      display: flex; align-items: center; justify-content: space-between;
+      background: var(--bg-card); border: 1px solid var(--border);
+      padding: 8px 10px; border-radius: 8px; font-size: 0.85rem;
+    }
+    .player-item.me { border-color: var(--accent); }
+    .badge {
+      font-size: 0.7rem; padding: 2px 7px; border-radius: 999px; font-weight: 700;
+      background: rgba(255,255,255,0.1);
+    }
+    .badge.host { background: rgba(245, 158, 11, 0.25); color: #fbbf24; }
+
+    .card-grid { display: flex; flex-direction: column; gap: 7px; }
+    .select-card {
+      background: var(--bg-card); border: 1px solid var(--border);
+      border-radius: 10px; padding: 9px 11px; cursor: pointer;
+      transition: all 0.15s; text-align: left;
+    }
+    .select-card:hover { border-color: rgba(255,255,255,0.35); background: rgba(30, 44, 72, 0.92); }
+    .select-card.active {
+      border-color: var(--accent); background: rgba(245, 158, 11, 0.14);
+      box-shadow: 0 0 14px rgba(245, 158, 11, 0.2);
+    }
+    .select-card.disabled-guest { pointer-events: none; opacity: 0.78; }
+    .card-top { display: flex; justify-content: space-between; align-items: center; font-weight: 700; font-size: 0.9rem; }
+    .card-sub { font-size: 0.75rem; color: var(--muted); margin-top: 3px; }
+    .stat-bars { display: flex; gap: 8px; margin-top: 6px; font-size: 0.7rem; color: #cbd5e1; }
+    .stat-bar { flex: 1; background: rgba(0,0,0,0.4); height: 5px; border-radius: 3px; overflow: hidden; margin-top: 2px; }
+    .stat-fill { height: 100%; background: var(--accent-2); }
+
+    .lobby-footer {
+      pointer-events: auto;
+      display: flex; align-items: center; justify-content: center; gap: 16px;
+    }
+    .btn-launch {
+      background: linear-gradient(135deg, #10b981, #059669);
+      color: #fff; font-size: 1.1rem; padding: 14px 36px; border-radius: 12px;
+      letter-spacing: 1px; box-shadow: 0 8px 28px rgba(16, 185, 129, 0.45);
+    }
+    .station-hint {
+      position: fixed; bottom: 84px; left: 50%; transform: translateX(-50%);
+      background: rgba(0,0,0,0.55); padding: 6px 14px; border-radius: 999px;
+      font-size: 0.78rem; color: #cbd5e1; pointer-events: none;
+      border: 1px solid rgba(255,255,255,0.1);
+    }
+
+    /* ================= IN-GAME HUD ================= */
+    #hud-ui {
+      display: none; position: fixed; inset: 0; z-index: 15; pointer-events: none;
+      padding: 14px; flex-direction: column; justify-content: space-between;
+    }
+
+    .hud-top {
+      display: flex; justify-content: space-between; align-items: flex-start; gap: 12px;
+    }
+
+    .hud-box {
+      pointer-events: auto;
+      background: var(--bg-panel); backdrop-filter: blur(10px);
+      border: 1px solid var(--border); border-radius: 12px; padding: 10px 14px;
+    }
+
+    .progress-track-wrap {
+      flex: 1; max-width: 560px; margin: 0 auto;
+      background: var(--bg-panel); backdrop-filter: blur(10px);
+      border: 1px solid var(--border); border-radius: 12px; padding: 10px 16px;
+    }
+    .progress-bar-bg {
+      position: relative; height: 10px; background: rgba(255,255,255,0.12);
+      border-radius: 999px; margin: 10px 0 4px 0;
+    }
+    .progress-marker {
+      position: absolute; top: 50%; transform: translate(-50%, -50%);
+      width: 14px; height: 14px; border-radius: 50%; border: 2px solid #fff;
+      transition: left 0.1s linear;
+    }
+
+    .hud-center-alert {
+      position: fixed; top: 24%; left: 50%; transform: translate(-50%, -50%);
+      text-align: center; pointer-events: none; z-index: 20;
+    }
+    .countdown-text {
+      font-size: 4.2rem; font-weight: 900; text-shadow: 0 4px 24px rgba(0,0,0,0.8);
+      color: var(--accent);
+    }
+    .mission-toast {
+      background: rgba(15, 23, 42, 0.9); border: 2px solid var(--accent-2);
+      padding: 10px 22px; border-radius: 12px; font-weight: 800; font-size: 1.15rem;
+      box-shadow: 0 8px 30px rgba(0,0,0,0.6); margin-top: 8px;
+    }
+
+    .hud-bottom {
+      display: flex; justify-content: space-between; align-items: flex-end; gap: 14px;
+    }
+
+    .speedo-card {
+      background: var(--bg-panel); backdrop-filter: blur(10px);
+      border: 1px solid var(--border); border-radius: 14px;
+      padding: 14px 18px; min-width: 240px;
+    }
+    .speed-val { font-size: 2.6rem; font-weight: 900; line-height: 1; font-variant-numeric: tabular-nums; }
+    .speed-unit { font-size: 0.85rem; color: var(--muted); font-weight: 700; }
+
+    .throttle-meter {
+      height: 8px; background: rgba(255,255,255,0.12); border-radius: 4px;
+      margin-top: 10px; overflow: hidden;
+    }
+    .throttle-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #10b981, #f59e0b, #ef4444); transition: width 0.08s; }
+
+    .speed-limit-sign {
+      display: none; align-items: center; justify-content: center;
+      width: 58px; height: 58px; border-radius: 50%;
+      background: #fff; color: #111; border: 6px solid #dc2626;
+      font-weight: 900; font-size: 1.15rem; box-shadow: 0 4px 16px rgba(0,0,0,0.5);
+      animation: pulse 0.6s infinite;
+    }
+
+    .controls-pad {
+      pointer-events: auto; display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end;
+    }
+    .ctrl-btn {
+      padding: 14px 18px; border-radius: 12px; font-size: 0.9rem; font-weight: 800;
+      background: rgba(20, 30, 50, 0.88); color: #fff; border: 1px solid var(--border);
+      min-width: 82px; backdrop-filter: blur(8px);
+    }
+    .ctrl-btn.go { background: rgba(16, 185, 129, 0.25); border-color: #10b981; }
+    .ctrl-btn.stop { background: rgba(239, 68, 68, 0.25); border-color: #ef4444; }
+    .ctrl-btn.horn { background: rgba(245, 158, 11, 0.25); border-color: #f59e0b; }
+
+    /* ================= RESULTS MODAL ================= */
+    #results-modal {
+      display: none; position: fixed; inset: 0; z-index: 30;
+      background: rgba(5, 8, 18, 0.78); backdrop-filter: blur(8px);
+      align-items: center; justify-content: center; padding: 20px;
+    }
+    .modal-card {
+      background: #0f172a; border: 1px solid var(--border); border-radius: 18px;
+      padding: 26px; width: 100%; max-width: 520px;
+      box-shadow: 0 20px 60px rgba(0,0,0,0.7); text-align: center;
+    }
+    .standings-table {
+      width: 100%; border-collapse: collapse; margin: 16px 0; text-align: left;
+    }
+    .standings-table th, .standings-table td {
+      padding: 9px 10px; border-bottom: 1px solid rgba(255,255,255,0.08); font-size: 0.9rem;
+    }
+    .standings-table th { color: var(--muted); font-size: 0.75rem; text-transform: uppercase; }
+
+    @keyframes pulse {
+      0%, 100% { transform: scale(1); opacity: 1; }
+      50% { transform: scale(1.06); opacity: 0.85; }
+    }
+
+    @media (max-width: 880px) {
+      .lobby-main { flex-direction: column; overflow-y: auto; pointer-events: auto; }
+      .side-panel { width: 100%; max-width: 100%; max-height: 44vh; }
+      .station-hint { display: none; }
+    }
+  </style>
+</head>
+<body>
+
+<div id="canvas-container"></div>
+
+<!-- ==================== STATION LOBBY UI ==================== -->
+<div id="lobby-ui">
+  <div class="lobby-header">
+    <div class="brand">
+      <div class="brand-badge">??</div>
+      <div>
+        <h1>RAILVERSE 3D</h1>
+        <span>Online Multiplayer Railway &amp; Missions</span>
+      </div>
+    </div>
+    <div class="conn-pill">
+      <div id="conn-dot" class="dot"></div>
+      <span id="conn-text">Offline / Solo Mode</span>
+    </div>
+  </div>
+
+  <div class="lobby-main">
+    <!-- LEFT PANEL: MULTIPLAYER ROOM & PLAYERS -->
+    <div class="side-panel">
+      <div>
+        <p class="panel-title">Pilot Profile</p>
+        <div class="input-row">
+          <input type="text" id="player-name" maxlength="14" value="ExpressPilot" placeholder="Your Name" />
+        </div>
+      </div>
+
+      <div>
+        <p class="panel-title">Online Room (Play With Friends)</p>
+        <div id="room-controls-disconnected">
+          <div class="input-row" style="margin-bottom:8px;">
+            <button class="btn-accent" style="flex:1;" id="btn-create-room">Create Room</button>
+            <button class="btn-ghost" id="btn-add-ai">+ AI Bots (Solo)</button>
+          </div>
+          <div class="input-row">
+            <input type="text" id="join-code-input" maxlength="6" placeholder="ROOM CODE" style="text-transform:uppercase; letter-spacing:2px;" />
+            <button class="btn-primary" id="btn-join-room">Join</button>
+          </div>
+        </div>
+
+        <div id="room-controls-connected" style="display:none;">
+          <div class="room-banner">
+            <div style="font-size:0.75rem; color:#cbd5e1;">SHARE ROOM CODE WITH FRIENDS</div>
+            <div class="room-code-big" id="display-room-code" title="Click to copy">-----</div>
+            <div style="font-size:0.72rem; color:#94a3b8;">Click code to copy &bull; Max 4 Players on Platforms</div>
+          </div>
+          <button class="btn-danger" id="btn-leave-room" style="width:100%; margin-top:8px;">Leave Room</button>
+        </div>
+      </div>
+
+      <div style="flex:1;">
+        <p class="panel-title">
+          <span>Station Platforms</span>
+          <span id="player-count-lbl" style="color:var(--muted);">1/4</span>
+        </p>
+        <div class="player-list" id="lobby-player-list"></div>
+      </div>
+
+      <div style="display:flex; gap:8px;">
+        <button class="btn-ghost" style="flex:1;" id="btn-lobby-horn">?? Test Horn</button>
+        <button class="btn-ghost" id="btn-toggle-audio">?? Sound: ON</button>
+      </div>
+    </div>
+
+    <!-- RIGHT PANEL: TRAINS, MAPS, MODES -->
+    <div class="side-panel">
+      <div>
+        <p class="panel-title">Select Your Train</p>
+        <div class="card-grid" id="train-selector"></div>
+      </div>
+
+      <div>
+        <p class="panel-title">
+          <span>Select Route Map</span>
+          <span class="host-only-tag" style="font-size:0.68rem; color:var(--muted);">Host Picks</span>
+        </p>
+        <div class="card-grid" id="map-selector"></div>
+      </div>
+
+      <div>
+        <p class="panel-title">
+          <span>Mode / Mission</span>
+          <span class="host-only-tag" style="font-size:0.68rem; color:var(--muted);">Host Picks</span>
+        </p>
+        <div class="card-grid" id="mode-selector"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="station-hint">??? Drag on station to orbit camera around parked trains</div>
+
+  <div class="lobby-footer">
+    <button class="btn-launch" id="btn-start-game">?? DEPART STATION</button>
+  </div>
+</div>
+
+<!-- ==================== IN-GAME HUD ==================== -->
+<div id="hud-ui">
+  <div class="hud-top">
+    <div class="hud-box" style="min-width:200px;">
+      <div id="hud-mode-title" style="font-weight:800; color:var(--accent); font-size:0.9rem;">MULTIPLAYER RACE</div>
+      <div id="hud-mission-detail" style="font-size:0.82rem; color:#e2e8f0; margin-top:3px;">Reach the terminal first!</div>
+      <div id="hud-extra-stat" style="font-size:0.95rem; font-weight:800; color:#38bdf8; margin-top:4px;"></div>
+    </div>
+
+    <div class="progress-track-wrap">
+      <div style="display:flex; justify-content:space-between; font-size:0.75rem; color:var(--muted); font-weight:700;">
+        <span id="hud-map-name">ROUTE</span>
+        <span id="hud-dist-left">0 / 2600 m</span>
+      </div>
+      <div class="progress-bar-bg" id="hud-progress-bar"></div>
+    </div>
+
+    <div class="hud-box" style="display:flex; gap:8px; align-items:center;">
+      <button class="btn-ghost" id="btn-cam-switch" title="Switch Camera (C)">?? Chase</button>
+      <button class="btn-danger" id="btn-abort-race">Exit</button>
+    </div>
+  </div>
+
+  <div class="hud-center-alert">
+    <div id="hud-countdown" class="countdown-text"></div>
+    <div id="hud-toast" class="mission-toast" style="display:none;"></div>
+  </div>
+
+  <div class="hud-bottom">
+    <div style="display:flex; align-items:flex-end; gap:12px;">
+      <div class="speedo-card">
+        <div style="display:flex; justify-content:space-between; align-items:baseline;">
+          <div>
+            <span class="speed-val" id="hud-speed">0</span>
+            <span class="speed-unit">km/h</span>
+          </div>
+          <div style="text-align:right;">
+            <div style="font-size:0.72rem; color:var(--muted);">THROTTLE</div>
+            <div id="hud-throttle-pct" style="font-weight:800; color:var(--accent);">0%</div>
+          </div>
+        </div>
+        <div class="throttle-meter">
+          <div class="throttle-fill" id="hud-throttle-fill"></div>
+        </div>
+        <div style="font-size:0.72rem; color:var(--muted); margin-top:6px;">
+          [W/?] Accelerate &bull; [S/?] Brake &bull; [Space] E-Brake &bull; [H] Horn &bull; [C] Cam
+        </div>
+      </div>
+
+      <div class="speed-limit-sign" id="hud-speed-limit">80</div>
+    </div>
+
+    <div class="controls-pad">
+      <button class="ctrl-btn horn" id="touch-horn">?? HORN</button>
+      <button class="ctrl-btn stop" id="touch-brake">?? BRAKE</button>
+      <button class="ctrl-btn go" id="touch-throttle">? THROTTLE</button>
+    </div>
+  </div>
+</div>
+
+<!-- ==================== RESULTS MODAL ==================== -->
+<div id="results-modal">
+  <div class="modal-card">
+    <div id="res-icon" style="font-size:3rem;">??</div>
+    <h2 id="res-title" style="margin:6px 0 4px 0;">ARRIVAL COMPLETE</h2>
+    <p id="res-subtitle" style="margin:0; color:var(--muted); font-size:0.9rem;"></p>
+    <table class="standings-table">
+      <thead>
+        <tr>
+          <th>#</th>
+          <th>Pilot</th>
+          <th>Train</th>
+          <th>Result</th>
+        </tr>
+      </thead>
+      <tbody id="res-tbody"></tbody>
+    </table>
+    <button class="btn-accent" style="width:100%; padding:12px; font-size:1rem;" id="btn-back-lobby">
+      Return to Grand Station Lobby
+    </button>
+  </div>
+</div>
+
+<script>
+// ============================================================================
+// 1. GAME DATA DEFINITIONS (TRAINS, MAPS, MODES)
+// ============================================================================
+const TRAINS = [
+  {
+    id: 'bullet',
+    name: 'Shinkansen Bullet',
+    desc: 'Ultra-fast aerodynamic bullet train',
+    maxKmh: 320,
+    accel: 28,
+    brake: 36,
+    handling: 95,
+    color: 0xf8fafc,
+    accent: 0x0284c7,
+    hornType: 'bullet'
+  },
+  {
+    id: 'vandebharat',
+    name: 'Vande Bharat Express',
+    desc: 'Modern Indian semi-high-speed EMU',
+    maxKmh: 210,
+    accel: 24,
+    brake: 34,
+    handling: 90,
+    color: 0xf1f5f9,
+    accent: 0xea580c,
+    hornType: 'indian'
+  },
+  {
+    id: 'wap7',
+    name: 'Indian WAP-7 Rajdhani',
+    desc: 'Iconic Indian electric loco + LHB coaches',
+    maxKmh: 165,
+    accel: 19,
+    brake: 28,
+    handling: 82,
+    color: 0xdc2626,
+    accent: 0xfef08a,
+    hornType: 'indian'
+  },
+  {
+    id: 'cargo',
+    name: 'WDG-4 Heavy Cargo',
+    desc: 'High-torque diesel hauling heavy freight',
+    maxKmh: 120,
+    accel: 13,
+    brake: 20,
+    handling: 68,
+    color: 0xf59e0b,
+    accent: 0x1e293b,
+    hornType: 'cargo'
+  },
+  {
+    id: 'steam',
+    name: 'Heritage Steam Express',
+    desc: 'Classic brass & black steam locomotive',
+    maxKmh: 135,
+    accel: 16,
+    brake: 24,
+    handling: 75,
+    color: 0x18181b,
+    accent: 0xd97706,
+    hornType: 'steam'
+  }
+];
+
+const MAPS = [
+  {
+    id: 'konkan',
+    name: 'Konkan Coastal Express',
+    desc: 'Lush hills, turquoise ocean viaducts & mountain tunnel',
+    skyColor: 0x7dd3fc,
+    fogColor: 0xbae6fd,
+    groundColor: 0x2d6a4f,
+    water: true,
+    length: 2500
+  },
+  {
+    id: 'desert',
+    name: 'Thar Desert Corridor',
+    desc: 'Golden sand dunes, red canyon arches & fast flats',
+    skyColor: 0xfdba74,
+    fogColor: 0xfed7aa,
+    groundColor: 0xd99b52,
+    water: false,
+    length: 2700
+  },
+  {
+    id: 'himalaya',
+    name: 'Himalayan Alpine Pass',
+    desc: 'Snowy mountain peaks, pine forests & winding viaducts',
+    skyColor: 0x93c5fd,
+    fogColor: 0xdbeafe,
+    groundColor: 0xe2e8f0,
+    water: false,
+    length: 2450
+  }
+];
+
+const MODES = [
+  {
+    id: 'race',
+    name: 'Multiplayer Race',
+    desc: '4-lane head-to-head sprint to the final terminal'
+  },
+  {
+    id: 'timetrial',
+    name: 'Mission: Time Trial',
+    desc: 'Hit checkpoint gates (+8s) before timer hits zero'
+  },
+  {
+    id: 'cargo_mission',
+    name: 'Mission: Cargo Stability',
+    desc: 'Respect curve speed limits or derail your cargo!'
+  },
+  {
+    id: 'precision_stop',
+    name: 'Mission: Precision Stops',
+    desc: 'Stop accurately inside 3 glowing station zones'
+  }
+];
+
+const PLAYER_COLORS = ['#f59e0b', '#06b6d4', '#10b981', '#ec4899'];
+
+// ============================================================================
+// 2. PROCEDURAL WEB AUDIO ENGINE (HORNS + RAIL CLACK)
+// ============================================================================
+class SoundEngine {
+  constructor() {
+    this.ctx = null;
+    this.enabled = true;
+    this.lastClackTime = 0;
+    this.engineGain = null;
+    this.engineOsc = null;
+  }
+
+  init() {
+    if (!this.ctx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) this.ctx = new AC();
+    }
+    if (this.ctx && this.ctx.state === 'suspended') {
+      this.ctx.resume();
+    }
+  }
+
+  toggle() {
+    this.enabled = !this.enabled;
+    if (!this.enabled && this.engineGain) {
+      this.engineGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.05);
+    }
+    return this.enabled;
+  }
+
+  playHorn(type = 'indian') {
+    if (!this.enabled) return;
+    this.init();
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+
+    const playTone = (freq, start, dur, wave = 'sawtooth', vol = 0.12) => {
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      const filter = this.ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.value = 1400;
+      osc.type = wave;
+      osc.frequency.setValueAtTime(freq, now + start);
+      gain.gain.setValueAtTime(0.001, now + start);
+      gain.gain.linearRampToValueAtTime(vol, now + start + 0.04);
+      gain.gain.setValueAtTime(vol, now + start + dur - 0.08);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + start + dur);
+      osc.connect(filter);
+      filter.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(now + start);
+      osc.stop(now + start + dur);
+    };
+
+    if (type === 'bullet') {
+      playTone(587, 0, 0.55, 'triangle', 0.14);
+      playTone(740, 0.05, 0.50, 'sine', 0.12);
+    } else if (type === 'cargo') {
+      playTone(146, 0, 0.9, 'sawtooth', 0.12);
+      playTone(185, 0, 0.9, 'sawtooth', 0.10);
+    } else if (type === 'steam') {
+      playTone(392, 0, 0.35, 'triangle', 0.14);
+      playTone(494, 0, 0.35, 'sine', 0.10);
+      playTone(392, 0.42, 0.55, 'triangle', 0.14);
+      playTone(494, 0.42, 0.55, 'sine', 0.10);
+    } else {
+      // Classic Indian dual-tone WAP-7 / Vande Bharat horn
+      playTone(311, 0, 0.65, 'sawtooth', 0.10);
+      playTone(392, 0, 0.65, 'sawtooth', 0.10);
+    }
+  }
+
+  updateMovementAudio(speedKmh, throttle) {
+    if (!this.enabled || !this.ctx) return;
+    const now = this.ctx.currentTime;
+
+    if (!this.engineOsc) {
+      this.engineOsc = this.ctx.createOscillator();
+      this.engineGain = this.ctx.createGain();
+      const filter = this.ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.value = 320;
+      this.engineOsc.type = 'sawtooth';
+      this.engineGain.gain.value = 0;
+      this.engineOsc.connect(filter);
+      filter.connect(this.engineGain);
+      this.engineGain.connect(this.ctx.destination);
+      this.engineOsc.start();
+    }
+
+    const freq = 48 + speedKmh * 0.45 + Math.abs(throttle) * 20;
+    const vol = speedKmh > 1 ? Math.min(0.055, 0.015 + speedKmh / 4500) : 0;
+    this.engineOsc.frequency.setTargetAtTime(freq, now, 0.08);
+    this.engineGain.gain.setTargetAtTime(vol, now, 0.1);
+
+    // Rail clack rhythm
+    if (speedKmh > 12) {
+      const interval = Math.max(0.14, 1.4 - (speedKmh / 280));
+      if (now - this.lastClackTime > interval) {
+        this.lastClackTime = now;
+        const clickOsc = this.ctx.createOscillator();
+        const clickGain = this.ctx.createGain();
+        clickOsc.type = 'triangle';
+        clickOsc.frequency.setValueAtTime(110, now);
+        clickOsc.frequency.exponentialRampToValueAtTime(42, now + 0.045);
+        clickGain.gain.setValueAtTime(0.05, now);
+        clickGain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
+        clickOsc.connect(clickGain);
+        clickGain.connect(this.ctx.destination);
+        clickOsc.start(now);
+        clickOsc.stop(now + 0.055);
+      }
+    }
+  }
+
+  stopMovementAudio() {
+    if (this.engineGain && this.ctx) {
+      this.engineGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.05);
+    }
+  }
+}
+const sound = new SoundEngine();
+
+// ============================================================================
+// 3. THREE.JS SCENE & 3D TRAIN MODEL BUILDER
+// ============================================================================
+const container = document.getElementById('canvas-container');
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.5, 2200);
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+container.appendChild(renderer.domElement);
+
+const clock = new THREE.Clock();
+
+// Lighting
+const hemiLight = new THREE.HemisphereLight(0xe0f2fe, 0x334155, 0.9);
+scene.add(hemiLight);
+
+const dirLight = new THREE.DirectionalLight(0xfffbeb, 1.15);
+dirLight.position.set(120, 180, 90);
+dirLight.castShadow = true;
+dirLight.shadow.mapSize.width = 2048;
+dirLight.shadow.mapSize.height = 2048;
+dirLight.shadow.camera.near = 10;
+dirLight.shadow.camera.far = 600;
+const d = 140;
+dirLight.shadow.camera.left = -d;
+dirLight.shadow.camera.right = d;
+dirLight.shadow.camera.top = d;
+dirLight.shadow.camera.bottom = -d;
+scene.add(dirLight);
+
+const worldGroup = new THREE.Group();
+scene.add(worldGroup);
+
+const trainsGroup = new THREE.Group();
+scene.add(trainsGroup);
+
+function clearGroup(g) {
+  while (g.children.length > 0) {
+    const obj = g.children[0];
+    g.remove(obj);
+  }
+}
+
+function makeNameSprite(text, colorHex = '#f59e0b') {
+  const canvas = document.createElement('canvas');
+  canvas.width = 360;
+  canvas.height = 84;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+  ctx.beginPath();
+  ctx.roundRect(10, 12, 340, 58, 16);
+  ctx.fill();
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = colorHex;
+  ctx.stroke();
+
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 28px Segoe UI, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, 180, 42);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
+  const sprite = new THREE.Sprite(mat);
+  sprite.scale.set(10, 2.3, 1);
+  sprite.position.set(0, 6.8, 0);
+  return sprite;
+}
+
+// Create an articulated 4-unit 3D train (1 Locomotive + 3 Coaches/Wagons)
+function createTrainMesh(trainId, playerName, badgeColor) {
+  const cfg = TRAINS.find(t => t.id === trainId) || TRAINS[0];
+  const cars = [];
+  const smokeParticles = [];
+
+  const darkMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.7 });
+  const wheelMat = new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.8, roughness: 0.3 });
+  const glassMat = new THREE.MeshStandardMaterial({ color: 0x0ea5e9, metalness: 0.9, roughness: 0.1 });
+  const lightMat = new THREE.MeshBasicMaterial({ color: 0xfef9c3 });
+  const bodyMat = new THREE.MeshStandardMaterial({ color: cfg.color, roughness: 0.35, metalness: 0.2 });
+  const accentMat = new THREE.MeshStandardMaterial({ color: cfg.accent, roughness: 0.35 });
+
+  function addWheels(carGroup, length) {
+    const positions = [-length * 0.32, length * 0.32];
+    positions.forEach(zPos => {
+      [-1.15, 1.15].forEach(xPos => {
+        const w = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 0.25, 12), wheelMat);
+        w.rotation.z = Math.PI / 2;
+        w.position.set(xPos, 0.55, zPos);
+        carGroup.add(w);
+      });
+    });
+    const chassis = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.45, length * 0.92), darkMat);
+    chassis.position.y = 0.75;
+    carGroup.add(chassis);
+  }
+
+  // --- LEAD LOCOMOTIVE (Index 0, faces +Z) ---
+  const loco = new THREE.Group();
+  addWheels(loco, 13);
+
+  if (trainId === 'bullet') {
+    const body = new THREE.Mesh(new THREE.BoxGeometry(2.8, 2.4, 9.5), bodyMat);
+    body.position.set(0, 2.1, -1.5);
+    body.castShadow = true;
+    loco.add(body);
+
+    const stripe = new THREE.Mesh(new THREE.BoxGeometry(2.86, 0.45, 9.5), accentMat);
+    stripe.position.set(0, 1.5, -1.5);
+    loco.add(stripe);
+
+    const nose = new THREE.Mesh(new THREE.ConeGeometry(1.55, 4.8, 16), bodyMat);
+    nose.rotation.x = Math.PI / 2;
+    nose.scale.set(0.9, 1, 0.78);
+    nose.position.set(0, 1.85, 5.4);
+    nose.castShadow = true;
+    loco.add(nose);
+
+    const cockpit = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.65, 2.2), glassMat);
+    cockpit.position.set(0, 2.65, 3.6);
+    cockpit.rotation.x = 0.28;
+    loco.add(cockpit);
+
+    const panto = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.7, 1.2), darkMat);
+    panto.position.set(0, 3.55, -3.5);
+    loco.add(panto);
+  } else if (trainId === 'vandebharat') {
+    const body = new THREE.Mesh(new THREE.BoxGeometry(2.85, 2.6, 10), bodyMat);
+    body.position.set(0, 2.2, -1.2);
+    body.castShadow = true;
+    loco.add(body);
+
+    const saffronBand = new THREE.Mesh(new THREE.BoxGeometry(2.9, 0.55, 10), accentMat);
+    saffronBand.position.set(0, 1.5, -1.2);
+    loco.add(saffronBand);
+
+    const nose = new THREE.Mesh(new THREE.BoxGeometry(2.75, 2.2, 3.2), bodyMat);
+    nose.position.set(0, 1.95, 4.9);
+    nose.rotation.x = 0.16;
+    loco.add(nose);
+
+    const wind = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.9, 0.3), glassMat);
+    wind.position.set(0, 2.75, 6.1);
+    loco.add(wind);
+
+    const ac = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.45, 5), darkMat);
+    ac.position.set(0, 3.65, -1.5);
+    loco.add(ac);
+  } else if (trainId === 'wap7') {
+    const body = new THREE.Mesh(new THREE.BoxGeometry(2.9, 2.8, 12.2), bodyMat);
+    body.position.set(0, 2.35, 0);
+    body.castShadow = true;
+    loco.add(body);
+
+    const band = new THREE.Mesh(new THREE.BoxGeometry(2.96, 0.6, 12.25), accentMat);
+    band.position.set(0, 2.2, 0);
+    loco.add(band);
+
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.4, 10), darkMat);
+    roof.position.set(0, 3.85, 0);
+    loco.add(roof);
+
+    const cabGlass = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.85, 0.2), glassMat);
+    cabGlass.position.set(0, 2.9, 6.12);
+    loco.add(cabGlass);
+
+    const cowcatcher = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.65, 0.6), accentMat);
+    cowcatcher.position.set(0, 0.7, 6.2);
+    loco.add(cowcatcher);
+  } else if (trainId === 'cargo') {
+    const hood = new THREE.Mesh(new THREE.BoxGeometry(2.6, 2.3, 8.6), bodyMat);
+    hood.position.set(0, 2.1, 1.5);
+    hood.castShadow = true;
+    loco.add(hood);
+
+    const cab = new THREE.Mesh(new THREE.BoxGeometry(2.95, 2.9, 3.6), accentMat);
+    cab.position.set(0, 2.4, -3.8);
+    cab.castShadow = true;
+    loco.add(cab);
+
+    const cabGlass = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.85, 3.7), glassMat);
+    cabGlass.position.set(0, 3.0, -3.8);
+    loco.add(cabGlass);
+
+    const exhaust = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.8, 10), darkMat);
+    exhaust.position.set(0, 3.55, 2.5);
+    loco.add(exhaust);
+  } else {
+    // Heritage Steam
+    const boiler = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.15, 7.6, 16), bodyMat);
+    boiler.rotation.x = Math.PI / 2;
+    boiler.position.set(0, 2.2, 1.6);
+    boiler.castShadow = true;
+    loco.add(boiler);
+
+    const brassBand = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.2, 0.35, 16), accentMat);
+    brassBand.rotation.x = Math.PI / 2;
+    brassBand.position.set(0, 2.2, 3.8);
+    loco.add(brassBand);
+
+    const stack = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.3, 1.4, 12), darkMat);
+    stack.position.set(0, 3.6, 4.4);
+    loco.add(stack);
+
+    const cab = new THREE.Mesh(new THREE.BoxGeometry(2.8, 2.9, 3.8), bodyMat);
+    cab.position.set(0, 2.4, -3.8);
+    loco.add(cab);
+
+    const cow = new THREE.Mesh(new THREE.ConeGeometry(1.4, 1.6, 4), new THREE.MeshStandardMaterial({ color: 0xdc2626 }));
+    cow.rotation.x = Math.PI / 2;
+    cow.rotation.z = Math.PI / 4;
+    cow.position.set(0, 0.9, 6.0);
+    loco.add(cow);
+  }
+
+  // Twin headlights
+  [-0.75, 0.75].forEach(hx => {
+    const hl = new THREE.Mesh(new THREE.SphereGeometry(0.24, 8, 8), lightMat);
+    hl.position.set(hx, 1.5, 6.2);
+    loco.add(hl);
+  });
+
+  // Name sprite above loco
+  if (playerName) {
+    loco.add(makeNameSprite(playerName, badgeColor || '#f59e0b'));
+  }
+
+  // Smoke emitters for steam/cargo
+  if (trainId === 'steam' || trainId === 'cargo') {
+    for (let i = 0; i < 6; i++) {
+      const puff = new THREE.Mesh(
+        new THREE.SphereGeometry(0.45, 8, 8),
+        new THREE.MeshBasicMaterial({ color: trainId === 'steam' ? 0xf1f5f9 : 0x475569, transparent: true, opacity: 0.65 })
+      );
+      puff.visible = false;
+      scene.add(puff);
+      smokeParticles.push({ mesh: puff, age: i * 0.25, maxAge: 1.4 });
+    }
+  }
+
+  cars.push(loco);
+  trainsGroup.add(loco);
+
+  // --- 3 TRAILING COACHES / WAGONS ---
+  const containerColors = [0xef4444, 0x0284c7, 0x10b981, 0xf59e0b];
+  for (let c = 1; c <= 3; c++) {
+    const car = new THREE.Group();
+    addWheels(car, 11.5);
+
+    if (trainId === 'cargo') {
+      const flat = new THREE.Mesh(new THREE.BoxGeometry(2.75, 0.35, 11.2), darkMat);
+      flat.position.y = 1.1;
+      car.add(flat);
+
+      if (c === 2) {
+        // Fuel tanker wagon
+        const tank = new THREE.Mesh(
+          new THREE.CylinderGeometry(1.15, 1.15, 9.8, 16),
+          new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.5, roughness: 0.3 })
+        );
+        tank.rotation.x = Math.PI / 2;
+        tank.position.y = 2.35;
+        tank.castShadow = true;
+        car.add(tank);
+      } else {
+        const cont = new THREE.Mesh(
+          new THREE.BoxGeometry(2.55, 2.2, 9.8),
+          new THREE.MeshStandardMaterial({ color: containerColors[(c + 1) % 4], roughness: 0.5 })
+        );
+        cont.position.y = 2.35;
+        cont.castShadow = true;
+        car.add(cont);
+      }
+    } else {
+      const coachColor = trainId === 'wap7' ? 0xb91c1c : (trainId === 'steam' ? 0x7f1d1d : cfg.color);
+      const cBody = new THREE.Mesh(
+        new THREE.BoxGeometry(2.8, 2.55, 11.4),
+        new THREE.MeshStandardMaterial({ color: coachColor, roughness: 0.38 })
+      );
+      cBody.position.y = 2.2;
+      cBody.castShadow = true;
+      car.add(cBody);
+
+      const winStrip = new THREE.Mesh(new THREE.BoxGeometry(2.84, 0.72, 10.2), glassMat);
+      winStrip.position.y = 2.5;
+      car.add(winStrip);
+
+      const cAccent = new THREE.Mesh(new THREE.BoxGeometry(2.84, 0.32, 11.4), accentMat);
+      cAccent.position.y = 1.5;
+      car.add(cAccent);
+    }
+
+    cars.push(car);
+    trainsGroup.add(car);
+  }
+
+  return { cars, smokeParticles, trainId };
+}
+
+function disposeTrainVisual(visual) {
+  if (!visual) return;
+  visual.cars.forEach(c => trainsGroup.remove(c));
+  visual.smokeParticles.forEach(p => scene.remove(p.mesh));
+}
+
+// ============================================================================
+// 4. BUILD 3D STATION LOBBY ("GRAND CENTRAL JUNCTION")
+// ============================================================================
+const PLATFORM_X = [-9.6, -3.2, 3.2, 9.6];
+
+function buildStationLobby() {
+  clearGroup(worldGroup);
+  clearGroup(trainsGroup);
+
+  scene.background = new THREE.Color(0x0f172a);
+  scene.fog = new THREE.FogExp2(0x0f172a, 0.006);
+
+  // Ground apron
+  const ground = new THREE.Mesh(
+    new THREE.PlaneGeometry(300, 300),
+    new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.9 })
+  );
+  ground.rotation.x = -Math.PI / 2;
+  ground.receiveShadow = true;
+  worldGroup.add(ground);
+
+  const railMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.85, roughness: 0.25 });
+  const tieMat = new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.9 });
+  const platMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.85 });
+  const yellowLineMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
+
+  // 4 Parallel Tracks
+  PLATFORM_X.forEach((px, idx) => {
+    // Ballast
+    const ballast = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.12, 160), new THREE.MeshStandardMaterial({ color: 0x334155 }));
+    ballast.position.set(px, 0.06, 0);
+    worldGroup.add(ballast);
+
+    // Rails
+    [-1.1, 1.1].forEach(rx => {
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.16, 160), railMat);
+      rail.position.set(px + rx, 0.2, 0);
+      worldGroup.add(rail);
+    });
+
+    // Sleepers
+    for (let z = -75; z <= 75; z += 2.2) {
+      const tie = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.1, 0.35), tieMat);
+      tie.position.set(px, 0.12, z);
+      worldGroup.add(tie);
+    }
+
+    // Platforms beside tracks
+    if (idx < 3) {
+      const midX = (PLATFORM_X[idx] + PLATFORM_X[idx + 1]) / 2;
+      const plat = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1.1, 105), platMat);
+      plat.position.set(midX, 0.55, -8);
+      plat.receiveShadow = true;
+      worldGroup.add(plat);
+
+      const line = new THREE.Mesh(new THREE.BoxGeometry(2.62, 0.04, 105), yellowLineMat);
+      line.position.set(midX, 1.11, -8);
+      worldGroup.add(line);
+    }
+  });
+
+  // Outer platforms
+  [-13.5, 13.5].forEach(ox => {
+    const plat = new THREE.Mesh(new THREE.BoxGeometry(3.2, 1.1, 105), platMat);
+    plat.position.set(ox, 0.55, -8);
+    plat.receiveShadow = true;
+    worldGroup.add(plat);
+  });
+
+  // Grand Arch Station Roof Pillars & Trusses
+  const steelMat = new THREE.MeshStandardMaterial({ color: 0x64748b, metalness: 0.7, roughness: 0.3 });
+  const glassRoofMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.22, side: THREE.DoubleSide });
+
+  for (let z = -48; z <= 36; z += 14) {
+    [-14.5, 14.5].forEach(px => {
+      const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.7, 13, 0.7), steelMat);
+      pillar.position.set(px, 6.5, z);
+      pillar.castShadow = true;
+      worldGroup.add(pillar);
+    });
+    const beam = new THREE.Mesh(new THREE.BoxGeometry(30, 0.65, 0.65), steelMat);
+    beam.position.set(0, 13, z);
+    worldGroup.add(beam);
+
+    // Warm station lamp
+    const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.45, 8, 8), new THREE.MeshBasicMaterial({ color: 0xfde047 }));
+    lamp.position.set(0, 12.2, z);
+    worldGroup.add(lamp);
+  }
+
+  const roof = new THREE.Mesh(new THREE.PlaneGeometry(30, 96), glassRoofMat);
+  roof.rotation.x = Math.PI / 2;
+  roof.position.set(0, 13.35, -6);
+  worldGroup.add(roof);
+
+  // Station Signboard
+  const signCanvas = document.createElement('canvas');
+  signCanvas.width = 512; signCanvas.height = 128;
+  const sctx = signCanvas.getContext('2d');
+  sctx.fillStyle = '#f59e0b';
+  sctx.fillRect(0, 0, 512, 128);
+  sctx.strokeStyle = '#111827';
+  sctx.lineWidth = 10;
+  sctx.strokeRect(8, 8, 496, 112);
+  sctx.fillStyle = '#111827';
+  sctx.font = 'bold 42px Segoe UI, sans-serif';
+  sctx.textAlign = 'center';
+  sctx.textBaseline = 'middle';
+  sctx.fillText('GRAND CENTRAL JUNCTION', 256, 64);
+
+  const signMesh = new THREE.Mesh(
+    new THREE.BoxGeometry(14, 3.2, 0.4),
+    new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(signCanvas) })
+  );
+  signMesh.position.set(0, 10.5, 36);
+  worldGroup.add(signMesh);
+
+  // Add subtle point light inside station
+  const stLight = new THREE.PointLight(0xfef08a, 1.2, 90);
+  stLight.position.set(0, 11, 0);
+  worldGroup.add(stLight);
+}
+
+// ============================================================================
+// 5. BUILD 3D RACE / MISSION TRACK MAPS (4 PARALLEL LANES)
+// ============================================================================
+let activeMapData = null;
+
+function generateTrackWaypoints(mapId, totalLength) {
+  const pts = [];
+  const segments = 32;
+  const stepZ = totalLength / segments;
+
+  for (let i = 0; i <= segments; i++) {
+    const t = i / segments;
+    const z = -i * stepZ;
+    let x = 0;
+    let y = 0.2;
+
+    if (mapId === 'konkan') {
+      x = Math.sin(t * Math.PI * 3.2) * 85 + Math.sin(t * Math.PI * 6) * 18;
+      y = 0.2 + Math.max(0, Math.sin(t * Math.PI * 4)) * 7;
+    } else if (mapId === 'desert') {
+      x = Math.sin(t * Math.PI * 2.1) * 110;
+      y = 0.2 + Math.sin(t * Math.PI * 2) * 3.5;
+    } else {
+      // Himalayan winding alpine pass
+      x = Math.sin(t * Math.PI * 4.5) * 95;
+      y = 0.2 + Math.sin(t * Math.PI * 3) * 11 + t * 14;
+    }
+    // Keep start & finish straight for clean stations
+    if (i < 3) { x *= (i / 3); }
+    if (i > segments - 3) { x *= ((segments - i) / 3); }
+    pts.push(new THREE.Vector3(x, y, z));
+  }
+  return new THREE.CatmullRomCurve3(pts);
+}
+
+function buildMapWorld(mapId, modeId) {
+  clearGroup(worldGroup);
+  clearGroup(trainsGroup);
+
+  const mapCfg = MAPS.find(m => m.id === mapId) || MAPS[0];
+  scene.background = new THREE.Color(mapCfg.skyColor);
+  scene.fog = new THREE.FogExp2(mapCfg.fogColor, 0.0014);
+
+  const centerCurve = generateTrackWaypoints(mapId, mapCfg.length);
+  const sampleCount = 180;
+  const laneSpacing = 5.4;
+  const laneCurves = [];
+
+  for (let lane = 0; lane < 4; lane++) {
+    const offset = (lane - 1.5) * laneSpacing;
+    const lanePts = [];
+    for (let i = 0; i <= sampleCount; i++) {
+      const u = i / sampleCount;
+      const p = centerCurve.getPointAt(u);
+      const tan = centerCurve.getTangentAt(u).normalize();
+      const right = new THREE.Vector3(-tan.z, 0, tan.x).normalize();
+      lanePts.push(p.clone().addScaledVector(right, offset));
+    }
+    laneCurves.push(new THREE.CatmullRomCurve3(lanePts));
+  }
+
+  // Terrain ground plane
+  const ground = new THREE.Mesh(
+    new THREE.PlaneGeometry(2400, mapCfg.length + 1400),
+    new THREE.MeshStandardMaterial({ color: mapCfg.groundColor, roughness: 0.95 })
+  );
+  ground.rotation.x = -Math.PI / 2;
+  ground.position.set(0, -0.5, -mapCfg.length / 2);
+  ground.receiveShadow = true;
+  worldGroup.add(ground);
+
+  if (mapCfg.water) {
+    const ocean = new THREE.Mesh(
+      new THREE.PlaneGeometry(1600, mapCfg.length + 1200),
+      new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.18, metalness: 0.35 })
+    );
+    ocean.rotation.x = -Math.PI / 2;
+    ocean.position.set(550, -0.1, -mapCfg.length / 2);
+    worldGroup.add(ocean);
+  }
+
+  // Track Bed & Rails for all 4 lanes
+  const ballastMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.9 });
+  const railMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.85, roughness: 0.25 });
+  const tieMat = new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.9 });
+
+  const trackWidth = 22;
+  const roadBedPts = centerCurve.getSpacedPoints(260);
+  const tieGeo = new THREE.BoxGeometry(2.6, 0.12, 0.32);
+
+  // Build bridge pillars & sleepers
+  for (let i = 0; i < roadBedPts.length - 1; i++) {
+    const p1 = roadBedPts[i];
+    const p2 = roadBedPts[i + 1];
+    const mid = p1.clone().add(p2).multiplyScalar(0.5);
+    const segLen = p1.distanceTo(p2) + 0.3;
+
+    const bed = new THREE.Mesh(new THREE.BoxGeometry(trackWidth, 0.4, segLen), ballastMat);
+    bed.position.copy(mid);
+    bed.position.y -= 0.15;
+    bed.lookAt(p2.x, p2.y - 0.15, p2.z);
+    bed.receiveShadow = true;
+    worldGroup.add(bed);
+
+    if (mid.y > 2.2 && i % 4 === 0) {
+      const pillarH = mid.y + 1;
+      const pillar = new THREE.Mesh(
+        new THREE.BoxGeometry(trackWidth * 0.8, pillarH, 2.2),
+        new THREE.MeshStandardMaterial({ color: 0x64748b })
+      );
+      pillar.position.set(mid.x, pillarH / 2 - 0.8, mid.z);
+      worldGroup.add(pillar);
+    }
+  }
+
+  // Build steel rails per lane using TubeGeometry for silky smooth curves
+  laneCurves.forEach(curve => {
+    [-1.05, 1.05].forEach(rx => {
+      const railPts = [];
+      for (let i = 0; i <= 140; i++) {
+        const u = i / 140;
+        const p = curve.getPointAt(u);
+        const tan = curve.getTangentAt(u).normalize();
+        const right = new THREE.Vector3(-tan.z, 0, tan.x).normalize();
+        railPts.push(p.clone().addScaledVector(right, rx).add(new THREE.Vector3(0, 0.18, 0)));
+      }
+      const railCurve = new THREE.CatmullRomCurve3(railPts);
+      const railMesh = new THREE.Mesh(new THREE.TubeGeometry(railCurve, 140, 0.08, 4, false), railMat);
+      worldGroup.add(railMesh);
+    });
+
+    // Sleepers every ~3.5m
+    const tieCount = Math.floor(mapCfg.length / 4.2);
+    for (let i = 0; i < tieCount; i++) {
+      const u = i / tieCount;
+      const p = curve.getPointAt(u);
+      const tan = curve.getTangentAt(u);
+      const tie = new THREE.Mesh(tieGeo, tieMat);
+      tie.position.set(p.x, p.y + 0.06, p.z);
+      tie.lookAt(p.x + tan.x, p.y + tan.y + 0.06, p.z + tan.z);
+      worldGroup.add(tie);
+    }
+  });
+
+  // Scenery Props along route
+  for (let i = 0; i < 110; i++) {
+    const u = Math.random();
+    const p = centerCurve.getPointAt(u);
+    const side = Math.random() > 0.5 ? 1 : -1;
+    const dist = 20 + Math.random() * 90;
+    const px = p.x + side * dist;
+    const pz = p.z + (Math.random() - 0.5) * 20;
+
+    if (mapId === 'konkan') {
+      // Palm / Lush Tree
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.55, 6, 6), new THREE.MeshStandardMaterial({ color: 0x78350f }));
+      trunk.position.set(px, 2.5, pz);
+      worldGroup.add(trunk);
+      const crown = new THREE.Mesh(new THREE.DodecahedronGeometry(2.8), new THREE.MeshStandardMaterial({ color: 0x15803d }));
+      crown.position.set(px, 6.2, pz);
+      worldGroup.add(crown);
+    } else if (mapId === 'desert') {
+      // Sandstone rock / Mesa
+      const h = 8 + Math.random() * 24;
+      const mesa = new THREE.Mesh(
+        new THREE.ConeGeometry(6 + Math.random() * 10, h, 6),
+        new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.9 })
+      );
+      mesa.position.set(px, h / 2 - 1, pz);
+      worldGroup.add(mesa);
+    } else {
+      // Snowy pine / Peak
+      const h = 10 + Math.random() * 18;
+      const pine = new THREE.Mesh(new THREE.ConeGeometry(3.8, h, 7), new THREE.MeshStandardMaterial({ color: 0x14532d }));
+      pine.position.set(px, h / 2 - 0.5, pz);
+      worldGroup.add(pine);
+      if (dist > 45) {
+        const mh = 35 + Math.random() * 55;
+        const mtn = new THREE.Mesh(new THREE.ConeGeometry(28, mh, 5), new THREE.MeshStandardMaterial({ color: 0xf8fafc }));
+        mtn.position.set(px + side * 25, mh / 2 - 2, pz);
+        worldGroup.add(mtn);
+      }
+    }
+  }
+
+  // Start Arch & Finish Terminal Arch
+  const addGate = (u, color, label) => {
+    const p = centerCurve.getPointAt(u);
+    const tan = centerCurve.getTangentAt(u);
+    const gate = new THREE.Group();
+    gate.position.copy(p);
+    gate.lookAt(p.clone().add(tan));
+
+    const pillarMat = new THREE.MeshStandardMaterial({ color });
+    [-12, 12].forEach(gx => {
+      const pil = new THREE.Mesh(new THREE.BoxGeometry(1.2, 11, 1.2), pillarMat);
+      pil.position.set(gx, 5.5, 0);
+      gate.add(pil);
+    });
+    const topBar = new THREE.Mesh(new THREE.BoxGeometry(25.5, 2, 1.5), pillarMat);
+    topBar.position.set(0, 10.5, 0);
+    gate.add(topBar);
+    worldGroup.add(gate);
+  };
+
+  addGate(0.028, 0x10b981, 'START');
+  addGate(0.98, 0xef4444, 'FINISH');
+
+  // Mission-Specific World Objects
+  const checkpoints = [];
+  const speedZones = [];
+  const stopZones = [];
+
+  if (modeId === 'timetrial') {
+    [0.25, 0.5, 0.75].forEach(u => {
+      const p = centerCurve.getPointAt(u);
+      const tan = centerCurve.getTangentAt(u);
+      const ring = new THREE.Mesh(
+        new THREE.TorusGeometry(13, 0.6, 8, 28, Math.PI),
+        new THREE.MeshBasicMaterial({ color: 0x06b6d4 })
+      );
+      ring.position.copy(p);
+      ring.lookAt(p.clone().add(tan));
+      worldGroup.add(ring);
+      checkpoints.push({ dist: u * mapCfg.length, hit: false, mesh: ring });
+    });
+  }
+
+  if (modeId === 'cargo_mission') {
+    const zones = [
+      { startU: 0.22, endU: 0.36, limit: 85 },
+      { startU: 0.52, endU: 0.68, limit: 75 },
+      { startU: 0.78, endU: 0.90, limit: 85 }
+    ];
+    zones.forEach(z => {
+      const p = centerCurve.getPointAt(z.startU);
+      const tan = centerCurve.getTangentAt(z.startU);
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.4, 7, 0.4), new THREE.MeshStandardMaterial({ color: 0xef4444 }));
+      post.position.set(p.x - 13, p.y + 3.5, p.z);
+      worldGroup.add(post);
+
+      const sign = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.5, 0.3, 16), new THREE.MeshBasicMaterial({ color: 0xef4444 }));
+      sign.rotation.x = Math.PI / 2;
+      sign.position.set(p.x - 13, p.y + 6.5, p.z);
+      sign.lookAt(p.x - 13 + tan.x, p.y + 6.5, p.z + tan.z);
+      worldGroup.add(sign);
+
+      speedZones.push({ startDist: z.startU * mapCfg.length, endDist: z.endU * mapCfg.length, limit: z.limit });
+    });
+  }
+
+  if (modeId === 'precision_stop') {
+    [0.33, 0.66, 0.96].forEach((u, idx) => {
+      const p = centerCurve.getPointAt(u);
+      const tan = centerCurve.getTangentAt(u);
+      const zoneMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(24, 0.35, 28),
+        new THREE.MeshBasicMaterial({ color: 0x10b981, transparent: true, opacity: 0.42 })
+      );
+      zoneMesh.position.set(p.x, p.y + 0.25, p.z);
+      zoneMesh.lookAt(p.x + tan.x, p.y + 0.25, p.z + tan.z);
+      worldGroup.add(zoneMesh);
+      stopZones.push({ dist: u * mapCfg.length, completed: false, mesh: zoneMesh, index: idx + 1 });
+    });
+  }
+
+  activeMapData = {
+    cfg: mapCfg,
+    centerCurve,
+    laneCurves,
+    length: mapCfg.length,
+    checkpoints,
+    speedZones,
+    stopZones
+  };
+}
+
+// ============================================================================
+// 6. MULTIPLAYER & LOBBY STATE (PEERJS WEBRTC)
+// ============================================================================
+const PEER_PREFIX = 'railverse3d-room-';
+
+const state = {
+  screen: 'lobby', // 'lobby' | 'playing' | 'results'
+  myId: 'local-me',
+  myName: 'ExpressPilot',
+  myTrain: 'bullet',
+  selectedMap: 'konkan',
+  selectedMode: 'race',
+  isHost: true,
+  isOnline: false,
+  roomCode: '',
+  players: {}, // id -> { id, name, trainId, lane, isHost, isAI, dist, speedKmh, finished, finishTime, score, visual }
+  connections: {}, // peerId -> DataConnection
+  peer: null,
+  camMode: 0 // 0: Chase, 1: Cab, 2: Drone, 3: Side
+};
+
+// Initialize local player
+state.players[state.myId] = {
+  id: state.myId,
+  name: state.myName,
+  trainId: state.myTrain,
+  lane: 0,
+  isHost: true,
+  isAI: false,
+  dist: 70,
+  speedKmh: 0,
+  finished: false,
+  finishTime: 0,
+  score: 0,
+  visual: null
+};
+
+// UI Elements
+const elPlayerName = document.getElementById('player-name');
+const elConnDot = document.getElementById('conn-dot');
+const elConnText = document.getElementById('conn-text');
+const elJoinCode = document.getElementById('join-code-input');
+const elLobbyList = document.getElementById('lobby-player-list');
+const elPlayerCount = document.getElementById('player-count-lbl');
+
+function setConnStatus(status, text) {
+  elConnDot.className = 'dot ' + status;
+  elConnText.textContent = text;
+}
+
+function genRoomCode() {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let out = '';
+  for (let i = 0; i < 5; i++) out += chars[Math.floor(Math.random() * chars.length)];
+  return out;
+}
+
+function reassignLanes() {
+  const keys = Object.keys(state.players);
+  keys.sort((a, b) => (state.players[a].isHost ? -1 : 1));
+  keys.forEach((k, idx) => {
+    state.players[k].lane = idx % 4;
+  });
+}
+
+function syncStationVisuals() {
+  if (state.screen !== 'lobby') return;
+  reassignLanes();
+
+  Object.values(state.players).forEach((p, idx) => {
+    const needsRebuild = !p.visual || p.visual.trainId !== p.trainId || p.visual.renderedName !== p.name;
+    if (needsRebuild) {
+      disposeTrainVisual(p.visual);
+      p.visual = createTrainMesh(p.trainId, p.name, PLAYER_COLORS[p.lane]);
+      p.visual.renderedName = p.name;
+    }
+
+    const px = PLATFORM_X[p.lane];
+    p.visual.cars.forEach((car, carIdx) => {
+      car.position.set(px, 0, -carIdx * 13.5 + 16);
+      car.rotation.set(0, 0, 0);
+    });
+  });
+}
+
+function renderLobbyUI() {
+  // Players list
+  const list = Object.values(state.players);
+  elPlayerCount.textContent = `${list.length}/4`;
+  elLobbyList.innerHTML = '';
+
+  list.forEach(p => {
+    const tCfg = TRAINS.find(t => t.id === p.trainId) || TRAINS[0];
+    const div = document.createElement('div');
+    div.className = 'player-item' + (p.id === state.myId ? ' me' : '');
+    div.innerHTML = `
+      <div>
+        <div style="font-weight:700;">${escapeHtml(p.name)} ${p.id === state.myId ? '(You)' : ''}</div>
+        <div style="font-size:0.74rem; color:#94a3b8;">Platform ${p.lane + 1} &bull; ${tCfg.name}</div>
+      </div>
+      <span class="badge ${p.isHost ? 'host' : ''}">${p.isHost ? 'HOST' : (p.isAI ? 'AI BOT' : 'PILOT')}</span>
+    `;
+    elLobbyList.appendChild(div);
+  });
+
+  // Train selector
+  const tWrap = document.getElementById('train-selector');
+  tWrap.innerHTML = '';
+  TRAINS.forEach(t => {
+    const card = document.createElement('div');
+    card.className = 'select-card' + (state.myTrain === t.id ? ' active' : '');
+    card.innerHTML = `
+      <div class="card-top">
+        <span>${t.name}</span>
+        <span style="color:var(--accent-2); font-size:0.8rem;">${t.maxKmh} km/h</span>
+      </div>
+      <div class="card-sub">${t.desc}</div>
+      <div class="stat-bars">
+        <div style="flex:1">Speed<div class="stat-bar"><div class="stat-fill" style="width:${(t.maxKmh/320)*100}%"></div></div></div>
+        <div style="flex:1">Accel<div class="stat-bar"><div class="stat-fill" style="width:${(t.accel/30)*100}%"></div></div></div>
+        <div style="flex:1">Brake<div class="stat-bar"><div class="stat-fill" style="width:${t.handling}%"></div></div></div>
+      </div>
+    `;
+    card.onclick = () => {
+      state.myTrain = t.id;
+      state.players[state.myId].trainId = t.id;
+      renderLobbyUI();
+      syncStationVisuals();
+      broadcastLobbyAction({ type: 'updateTrain', id: state.myId, trainId: t.id, name: state.myName });
+    };
+    tWrap.appendChild(card);
+  });
+
+  // Map selector
+  const mWrap = document.getElementById('map-selector');
+  mWrap.innerHTML = '';
+  MAPS.forEach(m => {
+    const card = document.createElement('div');
+    card.className = 'select-card' + (state.selectedMap === m.id ? ' active' : '') + (!state.isHost ? ' disabled-guest' : '');
+    card.innerHTML = `
+      <div class="card-top"><span>${m.name}</span><span style="font-size:0.75rem; color:var(--muted);">${m.length}m</span></div>
+      <div class="card-sub">${m.desc}</div>
+    `;
+    card.onclick = () => {
+      if (!state.isHost) return;
+      state.selectedMap = m.id;
+      renderLobbyUI();
+      broadcastHostLobbyState();
+    };
+    mWrap.appendChild(card);
+  });
+
+  // Mode selector
+  const modeWrap = document.getElementById('mode-selector');
+  modeWrap.innerHTML = '';
+  MODES.forEach(md => {
+    const card = document.createElement('div');
+    card.className = 'select-card' + (state.selectedMode === md.id ? ' active' : '') + (!state.isHost ? ' disabled-guest' : '');
+    card.innerHTML = `
+      <div class="card-top"><span>${md.name}</span></div>
+      <div class="card-sub">${md.desc}</div>
+    `;
+    card.onclick = () => {
+      if (!state.isHost) return;
+      state.selectedMode = md.id;
+      renderLobbyUI();
+      broadcastHostLobbyState();
+    };
+    modeWrap.appendChild(card);
+  });
+
+  const btnLaunch = document.getElementById('btn-start-game');
+  btnLaunch.disabled = !state.isHost;
+  btnLaunch.textContent = state.isHost ? '?? DEPART STATION' : '? WAITING FOR HOST TO START...';
+
+  document.querySelectorAll('.host-only-tag').forEach(el => {
+    el.textContent = state.isHost ? 'You Pick' : 'Host Picks';
+  });
+}
+
+function escapeHtml(str) {
+  return String(str).replace(/[&<>"']/g, s => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[s]));
+}
+
+// --- PEERJS NETWORKING ---
+function cleanPeer() {
+  if (state.peer) {
+    state.peer.destroy();
+    state.peer = null;
+  }
+  state.connections = {};
+  state.isOnline = false;
+  state.roomCode = '';
+
+  // Keep only self
+  const me = state.players[state.myId];
+  Object.keys(state.players).forEach(k => {
+    if (k !== state.myId) disposeTrainVisual(state.players[k].visual);
+  });
+  state.players = {};
+  state.myId = 'local-me';
+  me.id = state.myId;
+  me.isHost = true;
+  state.isHost = true;
+  state.players[state.myId] = me;
+
+  document.getElementById('room-controls-disconnected').style.display = 'block';
+  document.getElementById('room-controls-connected').style.display = 'none';
+  setConnStatus('', 'Offline / Solo Mode');
+  syncStationVisuals();
+  renderLobbyUI();
+}
+
+function createRoom() {
+  if (typeof Peer === 'undefined') {
+    alert('PeerJS failed to load. Please check your internet connection.');
+    return;
+  }
+  cleanPeer();
+  const code = genRoomCode();
+  setConnStatus('connecting', 'Creating Room...');
+  const peer = new Peer(PEER_PREFIX + code);
+  state.peer = peer;
+
+  peer.on('open', (id) => {
+    state.isHost = true;
+    state.isOnline = true;
+    state.roomCode = code;
+
+    const me = state.players[state.myId];
+    delete state.players[state.myId];
+    state.myId = id;
+    me.id = id;
+    me.isHost = true;
+    me.name = elPlayerName.value.trim() || 'HostPilot';
+    state.players[id] = me;
+
+    document.getElementById('room-controls-disconnected').style.display = 'none';
+    document.getElementById('room-controls-connected').style.display = 'block';
+    document.getElementById('display-room-code').textContent = code;
+    setConnStatus('online', `Online (Host: ${code})`);
+    syncStationVisuals();
+    renderLobbyUI();
+  });
+
+  peer.on('connection', (conn) => {
+    if (Object.keys(state.players).length >= 4) {
+      conn.on('open', () => { conn.send({ type: 'roomFull' }); setTimeout(() => conn.close(), 300); });
+      return;
+    }
+    state.connections[conn.peer] = conn;
+    conn.on('data', (data) => handleNetworkMessage(conn.peer, data));
+    conn.on('close', () => handlePeerDisconnect(conn.peer));
+  });
+
+  peer.on('error', (err) => {
+    console.error(err);
+    alert('Room creation error: ' + err.type + '. Try again.');
+    cleanPeer();
+  });
+}
+
+function joinRoom() {
+  const code = elJoinCode.value.trim().toUpperCase();
+  if (code.length < 4) { alert('Enter a valid Room Code!'); return; }
+  if (typeof Peer === 'undefined') { alert('PeerJS unavailable.'); return; }
+
+  cleanPeer();
+  setConnStatus('connecting', `Connecting to ${code}...`);
+  const peer = new Peer();
+  state.peer = peer;
+
+  peer.on('open', (id) => {
+    state.isHost = false;
+    state.isOnline = true;
+    state.roomCode = code;
+
+    const me = state.players[state.myId];
+    delete state.players[state.myId];
+    state.myId = id;
+    me.id = id;
+    me.isHost = false;
+    me.name = elPlayerName.value.trim() || 'GuestPilot';
+    state.players[id] = me;
+
+    const conn = peer.connect(PEER_PREFIX + code, { reliable: true });
+    state.connections['host'] = conn;
+
+    conn.on('open', () => {
+      document.getElementById('room-controls-disconnected').style.display = 'none';
+      document.getElementById('room-controls-connected').style.display = 'block';
+      document.getElementById('display-room-code').textContent = code;
+      setConnStatus('online', `Connected (${code})`);
+
+      conn.send({
+        type: 'joinInfo',
+        player: { id: state.myId, name: me.name, trainId: state.myTrain }
+      });
+      renderLobbyUI();
+    });
+
+    conn.on('data', (data) => handleNetworkMessage('host', data));
+    conn.on('close', () => {
+      alert('Host closed the room.');
+      cleanPeer();
+      if (state.screen !== 'lobby') returnToLobby();
+    });
+  });
+
+  peer.on('error', (err) => {
+    console.error(err);
+    alert('Could not find room "' + code + '". Make sure host created it first.');
+    cleanPeer();
+  });
+}
+
+function handlePeerDisconnect(peerId) {
+  delete state.connections[peerId];
+  if (state.players[peerId]) {
+    disposeTrainVisual(state.players[peerId].visual);
+    delete state.players[peerId];
+  }
+  if (state.isHost) {
+    broadcastHostLobbyState();
+  }
+  if (state.screen === 'lobby') {
+    syncStationVisuals();
+    renderLobbyUI();
+  }
+}
+
+function broadcastToGuests(msg) {
+  Object.values(state.connections).forEach(conn => {
+    if (conn && conn.open) conn.send(msg);
+  });
+}
+
+function broadcastLobbyAction(msg) {
+  if (!state.isOnline) return;
+  if (state.isHost) {
+    broadcastHostLobbyState();
+  } else if (state.connections['host'] && state.connections['host'].open) {
+    state.connections['host'].send(msg);
+  }
+}
+
+function broadcastHostLobbyState() {
+  if (!state.isHost || !state.isOnline) return;
+  const serializedPlayers = {};
+  Object.values(state.players).forEach(p => {
+    serializedPlayers[p.id] = {
+      id: p.id, name: p.name, trainId: p.trainId, lane: p.lane, isHost: p.isHost, isAI: p.isAI
+    };
+  });
+  broadcastToGuests({
+    type: 'lobbySync',
+    players: serializedPlayers,
+    selectedMap: state.selectedMap,
+    selectedMode: state.selectedMode
+  });
+}
+
+function handleNetworkMessage(fromId, msg) {
+  if (!msg || !msg.type) return;
+
+  if (msg.type === 'roomFull') {
+    alert('Room is full (4/4 platforms occupied)!');
+    cleanPeer();
+    return;
+  }
+
+  if (msg.type === 'joinInfo' && state.isHost) {
+    // Remove AI bots if real player joins
+    Object.keys(state.players).forEach(k => {
+      if (state.players[k].isAI) {
+        disposeTrainVisual(state.players[k].visual);
+        delete state.players[k];
+      }
+    });
+    state.players[msg.player.id] = {
+      id: msg.player.id,
+      name: msg.player.name,
+      trainId: msg.player.trainId,
+      lane: 0,
+      isHost: false,
+      isAI: false,
+      dist: 70, speedKmh: 0, finished: false, finishTime: 0, score: 0, visual: null
+    };
+    reassignLanes();
+    syncStationVisuals();
+    renderLobbyUI();
+    broadcastHostLobbyState();
+  }
+
+  if (msg.type === 'updateTrain' && state.isHost) {
+    if (state.players[msg.id]) {
+      state.players[msg.id].trainId = msg.trainId;
+      state.players[msg.id].name = msg.name;
+      syncStationVisuals();
+      renderLobbyUI();
+      broadcastHostLobbyState();
+    }
+  }
+
+  if (msg.type === 'lobbySync' && !state.isHost) {
+    state.selectedMap = msg.selectedMap;
+    state.selectedMode = msg.selectedMode;
+    // Merge players
+    const newIds = Object.keys(msg.players);
+    Object.keys(state.players).forEach(k => {
+      if (!msg.players[k]) {
+        disposeTrainVisual(state.players[k].visual);
+        delete state.players[k];
+      }
+    });
+    newIds.forEach(id => {
+      const incoming = msg.players[id];
+      if (!state.players[id]) {
+        state.players[id] = { ...incoming, dist: 70, speedKmh: 0, finished: false, finishTime: 0, score: 0, visual: null };
+      } else {
+        Object.assign(state.players[id], incoming);
+      }
+    });
+    syncStationVisuals();
+    renderLobbyUI();
+  }
+
+  if (msg.type === 'startGame' && !state.isHost) {
+    state.selectedMap = msg.mapId;
+    state.selectedMode = msg.modeId;
+    startMatch();
+  }
+
+  if (msg.type === 'playerState') {
+    if (state.isHost) {
+      // Host updates & relays to other guests
+      if (state.players[msg.id]) {
+        const p = state.players[msg.id];
+        p.targetDist = msg.dist;
+        p.speedKmh = msg.speedKmh;
+        p.finished = msg.finished;
+        p.finishTime = msg.finishTime;
+        p.score = msg.score;
+      }
+      broadcastToGuests(msg);
+    } else if (msg.id !== state.myId && state.players[msg.id]) {
+      const p = state.players[msg.id];
+      p.targetDist = msg.dist;
+      p.speedKmh = msg.speedKmh;
+      p.finished = msg.finished;
+      p.finishTime = msg.finishTime;
+      p.score = msg.score;
+    }
+  }
+
+  if (msg.type === 'horn') {
+    if (state.isHost) broadcastToGuests(msg);
+    if (msg.id !== state.myId) {
+      const t = TRAINS.find(x => x.id === msg.trainId);
+      sound.playHorn(t ? t.hornType : 'indian');
+      showToast(`?? ${msg.name} blew their horn!`);
+    }
+  }
+
+  if (msg.type === 'returnLobby' && !state.isHost) {
+    returnToLobby();
+  }
+}
+
+// ============================================================================
+// 7. GAMEPLAY ENGINE (PHYSICS, MISSIONS, AI, CAMERAS)
+// ============================================================================
+const keys = {};
+let throttle = 0; // -0.25 to 1.0
+let gameStarted = false;
+let countdownTimer = 0;
+let raceElapsed = 0;
+let missionTimeLeft = 90;
+let cargoStability = 100;
+let myPrecisionScore = 0;
+let failedMission = false;
+let lastNetSend = 0;
+
+function showToast(txt, color = '#06b6d4') {
+  const el = document.getElementById('hud-toast');
+  el.textContent = txt;
+  el.style.borderColor = color;
+  el.style.display = 'inline-block';
+  clearTimeout(el._timer);
+  el._timer = setTimeout(() => { el.style.display = 'none'; }, 2400);
+}
+
+function startMatch() {
+  sound.init();
+  state.screen = 'playing';
+  document.getElementById('lobby-ui').style.display = 'none';
+  document.getElementById('results-modal').style.display = 'none';
+  document.getElementById('hud-ui').style.display = 'flex';
+
+  buildMapWorld(state.selectedMap, state.selectedMode);
+  reassignLanes();
+
+  // Spawn all trains on track
+  Object.values(state.players).forEach(p => {
+    p.dist = 65;
+    p.targetDist = 65;
+    p.speedKmh = 0;
+    p.finished = false;
+    p.finishTime = 0;
+    p.score = 0;
+    p.visual = createTrainMesh(p.trainId, p.name, PLAYER_COLORS[p.lane]);
+  });
+
+  throttle = 0;
+  gameStarted = false;
+  countdownTimer = 3.2;
+  raceElapsed = 0;
+  missionTimeLeft = state.selectedMap === 'desert' ? 88 : 82;
+  cargoStability = 100;
+  myPrecisionScore = 0;
+  failedMission = false;
+
+  const modeCfg = MODES.find(m => m.id === state.selectedMode);
+  document.getElementById('hud-mode-title').textContent = modeCfg.name.toUpperCase();
+  document.getElementById('hud-mission-detail').textContent = modeCfg.desc;
+  document.getElementById('hud-map-name').textContent = activeMapData.cfg.name.toUpperCase();
+  document.getElementById('hud-speed-limit').style.display = 'none';
+
+  updateProgressBarDOM();
+}
+
+function updateProgressBarDOM() {
+  const bar = document.getElementById('hud-progress-bar');
+  bar.innerHTML = '';
+  Object.values(state.players).forEach(p => {
+    const dot = document.createElement('div');
+    dot.className = 'progress-marker';
+    dot.id = 'pmark-' + p.id;
+    dot.style.background = PLAYER_COLORS[p.lane];
+    dot.title = p.name;
+    bar.appendChild(dot);
+  });
+}
+
+function positionTrainOnCurve(player, curve) {
+  const carOffsets = [0, 13.5, 27, 40.5];
+  player.visual.cars.forEach((car, idx) => {
+    const d = Math.max(2, Math.min(activeMapData.length - 1, player.dist - carOffsets[idx]));
+    const u = d / activeMapData.length;
+    const pos = curve.getPointAt(u);
+    const tan = curve.getTangentAt(u).normalize();
+    car.position.copy(pos);
+    car.lookAt(pos.clone().add(tan));
+  });
+
+  // Update smoke if applicable
+  if (player.visual.smokeParticles.length > 0) {
+    const locoPos = player.visual.cars[0].position;
+    player.visual.smokeParticles.forEach(sp => {
+      sp.age += 0.016 * (1 + player.speedKmh / 60);
+      if (sp.age >= sp.maxAge) {
+        sp.age = 0;
+        sp.mesh.position.set(locoPos.x, locoPos.y + 4.1, locoPos.z);
+        sp.mesh.scale.setScalar(0.5);
+        sp.mesh.visible = true;
+      } else {
+        sp.mesh.position.y += 0.08;
+        sp.mesh.scale.addScalar(0.03);
+        sp.mesh.material.opacity = Math.max(0, 0.6 * (1 - sp.age / sp.maxAge));
+      }
+    });
+  }
+}
+
+function updateGameplay(dt) {
+  if (!activeMapData) return;
+
+  // Countdown
+  const cdEl = document.getElementById('hud-countdown');
+  if (!gameStarted) {
+    countdownTimer -= dt;
+    if (countdownTimer > 0) {
+      cdEl.textContent = Math.ceil(countdownTimer);
+    } else {
+      gameStarted = true;
+      cdEl.textContent = 'DEPART!';
+      const me = state.players[state.myId];
+      const tCfg = TRAINS.find(t => t.id === me.trainId);
+      sound.playHorn(tCfg.hornType);
+      setTimeout(() => { cdEl.textContent = ''; }, 900);
+    }
+  } else {
+    raceElapsed += dt;
+  }
+
+  const me = state.players[state.myId];
+  const myCfg = TRAINS.find(t => t.id === me.trainId) || TRAINS[0];
+
+  // --- PLAYER CONTROLS & TRAIN PHYSICS ---
+  if (gameStarted && !me.finished && !failedMission) {
+    const accelPressed = keys['KeyW'] || keys['ArrowUp'] || touchState.throttle;
+    const brakePressed = keys['KeyS'] || keys['ArrowDown'] || touchState.brake;
+    const eBrake = keys['Space'];
+
+    if (eBrake) {
+      throttle = 0;
+      me.speedKmh = Math.max(0, me.speedKmh - myCfg.brake * 2.5 * dt);
+    } else {
+      if (accelPressed) throttle = Math.min(1, throttle + 0.85 * dt);
+      if (brakePressed) throttle = Math.max(-0.2, throttle - 1.15 * dt);
+      if (!accelPressed && !brakePressed && throttle < 0) throttle = Math.min(0, throttle + 0.6 * dt);
+
+      const targetSpeed = throttle >= 0 ? throttle * myCfg.maxKmh : throttle * 45;
+      if (me.speedKmh < targetSpeed) {
+        me.speedKmh = Math.min(targetSpeed, me.speedKmh + myCfg.accel * dt);
+      } else {
+        const decel = brakePressed ? myCfg.brake * 1.4 : 8; // rolling resistance
+        me.speedKmh = Math.max(targetSpeed, me.speedKmh - decel * dt);
+      }
+    }
+
+    // World meters per second (scaled slightly so 320km/h feels thrilling & races ~45-70s)
+    const worldSpeed = (me.speedKmh / 3.6) * 0.78;
+    me.dist = Math.max(45, me.dist + worldSpeed * dt);
+
+    sound.updateMovementAudio(Math.abs(me.speedKmh), throttle);
+
+    // --- MISSION LOGIC ---
+    if (state.selectedMode === 'timetrial') {
+      missionTimeLeft -= dt;
+      document.getElementById('hud-extra-stat').textContent = `? Time Left: ${Math.max(0, missionTimeLeft).toFixed(1)}s`;
+      activeMapData.checkpoints.forEach(cp => {
+        if (!cp.hit && me.dist >= cp.dist) {
+          cp.hit = true;
+          cp.mesh.material.color.setHex(0x10b981);
+          missionTimeLeft += 8;
+          showToast('? CHECKPOINT! +8.0 Seconds', '#10b981');
+        }
+      });
+      if (missionTimeLeft <= 0) {
+        failedMission = true;
+        finishGame(false, 'Time Expired before reaching the terminal!');
+      }
+    } else if (state.selectedMode === 'cargo_mission') {
+      let currentLimit = null;
+      activeMapData.speedZones.forEach(z => {
+        if (me.dist >= z.startDist - 60 && me.dist <= z.endDist) {
+          currentLimit = z.limit;
+        }
+        if (me.dist >= z.startDist && me.dist <= z.endDist && me.speedKmh > z.limit) {
+          cargoStability = Math.max(0, cargoStability - (me.speedKmh - z.limit) * 0.9 * dt);
+        }
+      });
+      const signEl = document.getElementById('hud-speed-limit');
+      if (currentLimit) {
+        signEl.style.display = 'flex';
+        signEl.textContent = currentLimit;
+      } else {
+        signEl.style.display = 'none';
+      }
+      document.getElementById('hud-extra-stat').textContent = `?? Cargo Stability: ${Math.round(cargoStability)}%`;
+      if (cargoStability <= 0) {
+        failedMission = true;
+        finishGame(false, 'Cargo Derailed! You exceeded curve speed limits.');
+      }
+    } else if (state.selectedMode === 'precision_stop') {
+      document.getElementById('hud-extra-stat').textContent = `?? Precision Score: ${myPrecisionScore} pts`;
+      activeMapData.stopZones.forEach(sz => {
+        if (!sz.completed) {
+          const delta = Math.abs(me.dist - sz.dist);
+          if (delta < 16 && Math.abs(me.speedKmh) < 2.5) {
+            sz.completed = true;
+            sz.mesh.material.color.setHex(0x38bdf8);
+            const pts = Math.round(Math.max(50, 100 - delta * 3));
+            myPrecisionScore += pts;
+            me.score = myPrecisionScore;
+            showToast(`?? Station ${sz.index} Perfect Stop! +${pts} pts`, '#10b981');
+          } else if (me.dist > sz.dist + 22) {
+            sz.completed = true;
+            sz.mesh.material.color.setHex(0xef4444);
+            showToast(`? Missed Station ${sz.index} Zone!`, '#ef4444');
+          }
+        }
+      });
+    } else {
+      // Race rank calculation
+      const sorted = Object.values(state.players).sort((a, b) => b.dist - a.dist);
+      const myRank = sorted.findIndex(p => p.id === state.myId) + 1;
+      document.getElementById('hud-extra-stat').textContent = `?? Position: #${myRank} / ${sorted.length}`;
+    }
+
+    // Check Finish Line
+    const finishDist = activeMapData.length - 45;
+    if (me.dist >= finishDist && !me.finished) {
+      if (state.selectedMode === 'precision_stop') {
+        const lastZone = activeMapData.stopZones[activeMapData.stopZones.length - 1];
+        if (!lastZone.completed && Math.abs(me.speedKmh) > 3) {
+          // wait for stop or pass
+        } else {
+          me.finished = true;
+          me.finishTime = raceElapsed;
+          finishGame(true, `Precision Score: ${myPrecisionScore} pts in ${raceElapsed.toFixed(1)}s`);
+        }
+      } else {
+        me.finished = true;
+        me.finishTime = raceElapsed;
+        finishGame(true, `Arrived in ${raceElapsed.toFixed(2)}s!`);
+      }
+    }
+  }
+
+  // --- AI & REMOTE PLAYERS UPDATE ---
+  Object.values(state.players).forEach(p => {
+    if (p.id !== state.myId) {
+      if (p.isAI && gameStarted && !p.finished) {
+        const cfg = TRAINS.find(t => t.id === p.trainId) || TRAINS[0];
+        const target = cfg.maxKmh * (0.82 + Math.sin(raceElapsed + p.lane) * 0.1);
+        p.speedKmh += (target - p.speedKmh) * 1.5 * dt;
+        p.dist += (p.speedKmh / 3.6) * 0.78 * dt;
+        if (p.dist >= activeMapData.length - 45) {
+          p.finished = true;
+          p.finishTime = raceElapsed;
+        }
+      } else if (!p.isAI && p.targetDist !== undefined) {
+        p.dist += (p.targetDist - p.dist) * Math.min(1, 10 * dt);
+      }
+    }
+
+    positionTrainOnCurve(p, activeMapData.laneCurves[p.lane]);
+
+    // Progress marker update
+    const mark = document.getElementById('pmark-' + p.id);
+    if (mark) {
+      const pct = Math.max(0, Math.min(100, (p.dist / (activeMapData.length - 45)) * 100));
+      mark.style.left = pct + '%';
+    }
+  });
+
+  // Network sync (20 Hz)
+  if (state.isOnline && performance.now() - lastNetSend > 50) {
+    lastNetSend = performance.now();
+    const pkt = {
+      type: 'playerState',
+      id: state.myId,
+      dist: me.dist,
+      speedKmh: me.speedKmh,
+      finished: me.finished,
+      finishTime: me.finishTime,
+      score: me.score
+    };
+    if (state.isHost) broadcastToGuests(pkt);
+    else if (state.connections['host'] && state.connections['host'].open) {
+      state.connections['host'].send(pkt);
+    }
+  }
+
+  // Update HUD text
+  document.getElementById('hud-speed').textContent = Math.max(0, Math.round(me.speedKmh));
+  document.getElementById('hud-throttle-pct').textContent = Math.round(throttle * 100) + '%';
+  document.getElementById('hud-throttle-fill').style.width = Math.max(0, throttle * 100) + '%';
+  document.getElementById('hud-dist-left').textContent = `${Math.round(me.dist)} / ${activeMapData.length - 45} m`;
+
+  // Update Camera
+  updateGameCamera(me);
+}
+
+function updateGameCamera(me) {
+  const loco = me.visual.cars[0];
+  const fwd = new THREE.Vector3(0, 0, 1).applyQuaternion(loco.quaternion).normalize();
+  const right = new THREE.Vector3(1, 0, 0).applyQuaternion(loco.quaternion).normalize();
+
+  let camPos, lookAtPos;
+  if (state.camMode === 0) {
+    // Dynamic Chase Cam
+    camPos = loco.position.clone().addScaledVector(fwd, -26).add(new THREE.Vector3(0, 10.5, 0));
+    lookAtPos = loco.position.clone().addScaledVector(fwd, 18).add(new THREE.Vector3(0, 2.5, 0));
+  } else if (state.camMode === 1) {
+    // Cab / Driver First-Person View
+    camPos = loco.position.clone().addScaledVector(fwd, 4.5).add(new THREE.Vector3(0, 3.6, 0));
+    lookAtPos = loco.position.clone().addScaledVector(fwd, 50).add(new THREE.Vector3(0, 2.5, 0));
+  } else if (state.camMode === 2) {
+    // Drone Helicopter View
+    camPos = loco.position.clone().addScaledVector(fwd, -18).addScaledVector(right, 28).add(new THREE.Vector3(0, 28, 0));
+    lookAtPos = loco.position.clone().addScaledVector(fwd, 10);
+  } else {
+    // Trackside Low-Angle Action Cam
+    camPos = loco.position.clone().addScaledVector(fwd, 16).addScaledVector(right, 14).add(new THREE.Vector3(0, 3.2, 0));
+    lookAtPos = loco.position.clone().addScaledVector(fwd, -6).add(new THREE.Vector3(0, 2, 0));
+  }
+
+  camera.position.lerp(camPos, state.camMode === 1 ? 0.65 : 0.14);
+  camera.lookAt(lookAtPos);
+}
+
+function finishGame(success, subtitle) {
+  sound.stopMovementAudio();
+  state.screen = 'results';
+
+  const modal = document.getElementById('results-modal');
+  modal.style.display = 'flex';
+  document.getElementById('res-icon').textContent = success ? '??' : '??';
+  document.getElementById('res-title').textContent = success ? 'TERMINAL ARRIVAL!' : 'MISSION FAILED';
+  document.getElementById('res-subtitle').textContent = subtitle;
+
+  const tbody = document.getElementById('res-tbody');
+  tbody.innerHTML = '';
+  const list = Object.values(state.players).sort((a, b) => {
+    if (state.selectedMode === 'precision_stop') return b.score - a.score;
+    if (a.finished && b.finished) return a.finishTime - b.finishTime;
+    if (a.finished) return -1;
+    if (b.finished) return 1;
+    return b.dist - a.dist;
+  });
+
+  list.forEach((p, idx) => {
+    const tCfg = TRAINS.find(t => t.id === p.trainId) || TRAINS[0];
+    const resText = state.selectedMode === 'precision_stop'
+      ? `${p.score} pts`
+      : (p.finished ? `${p.finishTime.toFixed(2)} s` : `${Math.round((p.dist / (activeMapData.length - 45)) * 100)}%`);
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td><strong>#${idx + 1}</strong></td>
+      <td>${escapeHtml(p.name)} ${p.id === state.myId ? '?' : ''}</td>
+      <td>${tCfg.name}</td>
+      <td style="color:var(--accent-2); font-weight:700;">${resText}</td>
+    `;
+    tbody.appendChild(tr);
+  });
+}
+
+function returnToLobby() {
+  sound.stopMovementAudio();
+  state.screen = 'lobby';
+  document.getElementById('hud-ui').style.display = 'none';
+  document.getElementById('results-modal').style.display = 'none';
+  document.getElementById('lobby-ui').style.display = 'flex';
+
+  Object.values(state.players).forEach(p => { p.visual = null; });
+  buildStationLobby();
+  syncStationVisuals();
+  renderLobbyUI();
+}
+
+// ============================================================================
+// 8. LOBBY CAMERA ORBIT & INPUT LISTENERS
+// ============================================================================
+let orbitYaw = 0.62;
+let orbitPitch = 0.34;
+let orbitDist = 42;
+let isDragging = false;
+let prevMouse = { x: 0, y: 0 };
+
+renderer.domElement.addEventListener('pointerdown', e => {
+  if (state.screen === 'lobby') {
+    isDragging = true;
+    prevMouse = { x: e.clientX, y: e.clientY };
+  }
+});
+window.addEventListener('pointermove', e => {
+  if (!isDragging || state.screen !== 'lobby') return;
+  const dx = e.clientX - prevMouse.x;
+  const dy = e.clientY - prevMouse.y;
+  prevMouse = { x: e.clientX, y: e.clientY };
+  orbitYaw -= dx * 0.007;
+  orbitPitch = Math.max(0.12, Math.min(1.1, orbitPitch + dy * 0.006));
+});
+window.addEventListener('pointerup', () => { isDragging = false; });
+renderer.domElement.addEventListener('wheel', e => {
+  if (state.screen === 'lobby') {
+    orbitDist = Math.max(22, Math.min(75, orbitDist + e.deltaY * 0.03));
+  }
+});
+
+// Keyboard & Touch Controls
+const touchState = { throttle: false, brake: false };
+
+function triggerHorn() {
+  const me = state.players[state.myId];
+  const cfg = TRAINS.find(t => t.id === me.trainId);
+  sound.playHorn(cfg ? cfg.hornType : 'indian');
+  if (state.isOnline) {
+    const pkt = { type: 'horn', id: state.myId, name: me.name, trainId: me.trainId };
+    if (state.isHost) broadcastToGuests(pkt);
+    else if (state.connections['host'] && state.connections['host'].open) {
+      state.connections['host'].send(pkt);
+    }
+  }
+}
+
+const camNames = ['Chase', 'Cab View', 'Drone', 'Trackside'];
+function cycleCamera() {
+  state.camMode = (state.camMode + 1) % 4;
+  document.getElementById('btn-cam-switch').textContent = '?? ' + camNames[state.camMode];
+}
+
+window.addEventListener('keydown', e => {
+  keys[e.code] = true;
+  if (state.screen === 'playing') {
+    if (e.code === 'KeyH') triggerHorn();
+    if (e.code === 'KeyC') cycleCamera();
+  }
+});
+window.addEventListener('keyup', e => { keys[e.code] = false; });
+
+const bindHoldBtn = (id, key) => {
+  const el = document.getElementById(id);
+  el.addEventListener('pointerdown', e => { e.preventDefault(); touchState[key] = true; });
+  el.addEventListener('pointerup', () => { touchState[key] = false; });
+  el.addEventListener('pointerleave', () => { touchState[key] = false; });
+};
+bindHoldBtn('touch-throttle', 'throttle');
+bindHoldBtn('touch-brake', 'brake');
+document.getElementById('touch-horn').addEventListener('click', triggerHorn);
+
+// Lobby Button Bindings
+elPlayerName.addEventListener('input', () => {
+  state.myName = elPlayerName.value.trim() || 'ExpressPilot';
+  state.players[state.myId].name = state.myName;
+  syncStationVisuals();
+  renderLobbyUI();
+  broadcastLobbyAction({ type: 'updateTrain', id: state.myId, trainId: state.myTrain, name: state.myName });
+});
+
+document.getElementById('btn-create-room').onclick = createRoom;
+document.getElementById('btn-join-room').onclick = joinRoom;
+document.getElementById('btn-leave-room').onclick = cleanPeer;
+
+document.getElementById('display-room-code').onclick = () => {
+  navigator.clipboard?.writeText(state.roomCode);
+  document.getElementById('display-room-code').textContent = 'COPIED!';
+  setTimeout(() => { document.getElementById('display-room-code').textContent = state.roomCode; }, 1000);
+};
+
+document.getElementById('btn-add-ai').onclick = () => {
+  if (state.isOnline) { alert('AI Bots are for Solo Practice!'); return; }
+  const count = Object.keys(state.players).length;
+  if (count >= 4) {
+    // Clear AI bots to reset
+    Object.keys(state.players).forEach(k => {
+      if (state.players[k].isAI) {
+        disposeTrainVisual(state.players[k].visual);
+        delete state.players[k];
+      }
+    });
+  } else {
+    const botTrains = ['bullet', 'vandebharat', 'wap7', 'cargo', 'steam'];
+    const botId = 'ai-' + Math.random().toString(36).slice(2, 6);
+    state.players[botId] = {
+      id: botId,
+      name: 'AI Express ' + count,
+      trainId: botTrains[count % botTrains.length],
+      lane: count,
+      isHost: false,
+      isAI: true,
+      dist: 65, speedKmh: 0, finished: false, finishTime: 0, score: 0, visual: null
+    };
+  }
+  syncStationVisuals();
+  renderLobbyUI();
+};
+
+document.getElementById('btn-lobby-horn').onclick = () => {
+  sound.init();
+  const cfg = TRAINS.find(t => t.id === state.myTrain);
+  sound.playHorn(cfg.hornType);
+};
+
+document.getElementById('btn-toggle-audio').onclick = (e) => {
+  const on = sound.toggle();
+  e.target.textContent = on ? '?? Sound: ON' : '?? Sound: OFF';
+};
+
+document.getElementById('btn-start-game').onclick = () => {
+  if (!state.isHost) return;
+  if (state.isOnline) {
+    broadcastToGuests({ type: 'startGame', mapId: state.selectedMap, modeId: state.selectedMode });
+  }
+  startMatch();
+};
+
+document.getElementById('btn-cam-switch').onclick = cycleCamera;
+document.getElementById('btn-abort-race').onclick = () => {
+  if (state.isHost && state.isOnline) broadcastToGuests({ type: 'returnLobby' });
+  returnToLobby();
+};
+document.getElementById('btn-back-lobby').onclick = () => {
+  if (state.isHost && state.isOnline) broadcastToGuests({ type: 'returnLobby' });
+  returnToLobby();
+};
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+// ============================================================================
+// 9. MAIN ANIMATION LOOP & BOOTSTRAP
+// ============================================================================
+buildStationLobby();
+syncStationVisuals();
+renderLobbyUI();
+
+function animate() {
+  requestAnimationFrame(animate);
+  const dt = Math.min(clock.getDelta(), 0.05);
+
+  if (state.screen === 'lobby') {
+    if (!isDragging) orbitYaw += 0.08 * dt;
+    const cx = Math.sin(orbitYaw) * Math.cos(orbitPitch) * orbitDist;
+    const cy = Math.sin(orbitPitch) * orbitDist + 3;
+    const cz = Math.cos(orbitYaw) * Math.cos(orbitPitch) * orbitDist;
+    camera.position.set(cx, cy, cz);
+    camera.lookAt(0, 2.5, 4);
+  } else if (state.screen === 'playing') {
+    updateGameplay(dt);
+  }
+
+  renderer.render(scene, camera);
+}
+
+animate();
+</script>
+</body>
+</html>
